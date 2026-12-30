@@ -13,7 +13,6 @@ from tkinterdnd2 import DND_FILES, TkinterDnD
 EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
 events = queue.Queue()
 
-# Przekazuje postęp pobierania (tqdm z Hugging Face) do okna
 _update = tqdm.std.tqdm.update
 
 
@@ -31,19 +30,19 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
     def __init__(self):
         super().__init__()
         self.TkdndVersion = TkinterDnD._require(self)
-        self.title("GeoCLIP")
+        self.title("GeoCLIP GUI")
         self.geometry("640x760")
         self.minsize(520, 680)
         self.model = None
         self.busy = False
 
         self.drop = ctk.CTkButton(
-            self, text="Przeciągnij zdjęcie, wklej (Ctrl+V)\nalbo kliknij i wybierz",
+            self, text="Paste or pick a photo",
             height=360, fg_color="transparent", border_width=2,
             text_color=("gray10", "gray90"), compound="top", command=self.choose)
         self.drop.pack(fill="both", expand=True, padx=16, pady=(16, 8))
 
-        self.status = ctk.CTkLabel(self, text="Gotowe na zdjęcie")
+        self.status = ctk.CTkLabel(self, text="Ready for a photo")
         self.status.pack(padx=16)
         self.bar = ctk.CTkProgressBar(self)
         self.bar.set(0)
@@ -60,7 +59,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
 
     def choose(self):
         path = filedialog.askopenfilename(
-            filetypes=[("Zdjęcia", " ".join("*" + e for e in EXTS))])
+            filetypes=[("Photos", " ".join("*" + e for e in EXTS))])
         if path:
             self.start(path)
 
@@ -79,19 +78,19 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         elif isinstance(data, list) and data:
             self.start(data[0])
         else:
-            self.status.configure(text="W schowku nie ma zdjęcia")
+            self.status.configure(text="No photo to paste")
 
     def start(self, path):
         if self.busy:
-            self.status.configure(text="Poczekaj, trwa analiza poprzedniego")
+            self.status.configure(text="Wait, previous analysis is still going")
             return
         if not path.lower().endswith(EXTS):
-            self.status.configure(text="To nie jest obsługiwane zdjęcie")
+            self.status.configure(text="This is not a supported extension")
             return
         try:
             img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
         except Exception as e:
-            self.status.configure(text=f"Nie da się otworzyć pliku: {e}")
+            self.status.configure(text=f"Can't open file: {e}")
             return
         preview = img.copy()
         preview.thumbnail((560, 320))
@@ -102,7 +101,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
         self.busy = True
         self.bar.configure(mode="indeterminate")
         self.bar.start()
-        self.status.configure(text="Analizuję..." if self.model else "Ładuję model...")
+        self.status.configure(text="Analyzing..." if self.model else "Loading geoclip model...")
         threading.Thread(target=self.work, args=(path,), daemon=True).start()
 
     def work(self, path):
@@ -110,7 +109,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             if self.model is None:
                 from geoclip import GeoCLIP
                 self.model = GeoCLIP()
-            events.put(("stage", "Analizuję zdjęcie..."))
+            events.put(("stage", "Analyzing..."))
             gps, probs = self.model.predict(path, top_k=5)
             events.put(("done", [(float(a), float(b), float(p))
                                  for (a, b), p in zip(gps, probs)]))
@@ -129,7 +128,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
                 part, done, total = data
                 self.stop_bar(part)
                 self.status.configure(
-                    text=f"Pobieram model: {part:.0%} "
+                    text=f"Downloading GeoCLIP model: {part:.0%} "
                          f"({done / 1e6:.0f} z {total / 1e6:.0f} MB)")
             elif kind == "stage":
                 self.bar.configure(mode="indeterminate")
@@ -138,7 +137,7 @@ class App(ctk.CTk, TkinterDnD.DnDWrapper):
             elif kind == "done":
                 self.busy = False
                 self.stop_bar(1)
-                self.status.configure(text="Gotowe. Kliknij wynik, aby otworzyć mapę")
+                self.status.configure(text="Done. Click to open maps")
                 for lat, lon, p in data[0]:
                     url = f"https://www.google.com/maps?q={lat:.6f},{lon:.6f}"
                     ctk.CTkButton(
